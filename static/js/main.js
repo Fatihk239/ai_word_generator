@@ -47,6 +47,22 @@ function handleInput() {
 function handleKeydown(e) {
     const text = this.value;
 
+    // Tab (alone) → N-gram word completion
+    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey) {
+        e.preventDefault();
+        if (!text.length) return;
+
+        fetch('/predict?text=' + encodeURIComponent(text))
+            .then(r => r.json())
+            .then(data => {
+                if (data.completion) {
+                    inputField.value += data.completion;
+                    inputField.dispatchEvent(new Event('input'));
+                }
+            })
+            .catch(() => {});
+    }
+
     // Shift + Tab → sentence completion (Transformer)
     if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey) {
         e.preventDefault();
@@ -87,13 +103,13 @@ function handleKeydown(e) {
 
 // ── Render probability panels ────────────────────────────────────────────────
 function renderProbabilities(data) {
-    renderList(unigramList, data.unigram  || [], 'Start typing…');
+    renderList(unigramList, data.unigram  || [], 'Yazmaya başlayın…');
 
     bigramWordSpan.textContent = data.current_word || '—';
-    renderList(bigramList,  data.bigram   || [], 'Need ≥ 1 word');
+    renderList(bigramList,  data.bigram   || [], 'En az 1 kelime gerekli');
 
     trigramCtxSpan.textContent = data.context || '—';
-    renderList(trigramList, data.trigram  || [], 'Need ≥ 2 words');
+    renderList(trigramList, data.trigram  || [], 'En az 2 kelime gerekli');
 }
 
 function renderList(container, items, emptyMsg) {

@@ -7,7 +7,7 @@ import pickle
 import random
 from text_utils import (
     full_clean, is_sentence_ending, is_punctuation_token,
-    restore_punctuation_from_tokens
+    restore_punctuation_from_tokens, replace_punctuation_with_tokens
 )
 
 class NgramPredictor:
@@ -32,19 +32,19 @@ class NgramPredictor:
             try:
                 from transformer_model import TransformerPredictor
                 self.lstm_model = TransformerPredictor(lstm_model_path)
-                print("✅ LSTM model yüklendi (hybrid mod aktif)")
+                print("[OK] LSTM model yuklendi (hybrid mod aktif)")
             except Exception as e:
-                print(f"⚠️ LSTM model yüklenemedi: {e}")
-        
+                print(f"[WARN] LSTM model yuklenemedi: {e}")
+
         if load_from_pickle:
             if os.path.exists(load_from_pickle):
                 self.load_from_pickle(load_from_pickle)
             else:
-                print(f"⚠️ Uyarı: {load_from_pickle} bulunamadı, boş model başlatıldı.")
+                print(f"[WARN] {load_from_pickle} bulunamadi, bos model baslatildi.")
 
     def train_from_file(self, filepath):
         """Verilen dosyadan modeli eğitir."""
-        print(f"📚 Eğitim başlıyor: {filepath}")
+        print(f"[*] Egitim basliyor: {filepath}")
         
         with open(filepath, 'r', encoding='utf-8') as f:
             text = f.read()
@@ -70,14 +70,14 @@ class NgramPredictor:
             # (kelime1, kelime2) -> kelime3
             self.trigram_counts[(w1, w2)][w3] += 1
             
-        print(f"✅ Eğitim tamamlandı!")
+        print("[OK] Egitim tamamlandi!")
         print(f"   - {len(self.unigram_counts)} benzersiz kelime")
-        print(f"   - {len(self.bigram_counts)} bigram kuralı")
-        print(f"   - {len(self.trigram_counts)} trigram kuralı")
+        print(f"   - {len(self.bigram_counts)} bigram kurali")
+        print(f"   - {len(self.trigram_counts)} trigram kurali")
 
     def load_from_pickle(self, filepath):
         """Pickle dosyasından yükle."""
-        print(f"📦 Model yükleniyor: {filepath}")
+        print(f"[*] Model yukleniyor: {filepath}")
         with open(filepath, 'rb') as f:
             loaded = pickle.load(f)
 
@@ -100,16 +100,18 @@ class NgramPredictor:
         elif hasattr(loaded, '__dict__'):
             self.__dict__.update(loaded.__dict__)
 
-        print(f"✅ Model yüklendi. Kelime haznesi: {len(self.word_counts):,}")
+        print(f"[OK] Model yuklendi. Kelime haznesi: {len(self.word_counts):,}")
         if not self.unigram_counts:
-            print("⚠️ Uyarı: unigram_counts boş veya yüklenemedi!")
+            print("[WARN] unigram_counts bos veya yuklenemedi!")
 
     def predict(self, text, use_tokens=True):
         """Kelime tamamlama."""
         if not text or text.endswith(" "):
             return ""
-        
-        text_clean = full_clean(text, lowercase=True, use_tokens=use_tokens)
+
+        text_clean = full_clean(text, lowercase=True)
+        if use_tokens:
+            text_clean = replace_punctuation_with_tokens(text_clean)
         words = text_clean.split()
         if not words: return ""
         
@@ -146,8 +148,9 @@ class NgramPredictor:
 
     def get_probabilities(self, text, use_tokens=True):
         """Olasılıkları hesapla (Front-end için)."""
-        # Basit versiyon: Sadece bigram ve trigram döndürür
-        text_clean = full_clean(text, lowercase=True, use_tokens=use_tokens)
+        text_clean = full_clean(text, lowercase=True)
+        if use_tokens:
+            text_clean = replace_punctuation_with_tokens(text_clean)
         words = text_clean.split()
         
         # Eğer input boşsa: sadece unigram döndür
@@ -183,16 +186,17 @@ class NgramPredictor:
 
         # Trigram Olasılıkları
         trigram_probs = []
+        trigram_context = ""
         if len(words) >= 2:
             prev_word = words[-2]
             key = (prev_word, last_word)
+            trigram_context = f"{prev_word} {last_word}"
             if key in self.trigram_counts:
                 total = sum(self.trigram_counts[key].values())
                 for word, count in self.trigram_counts[key].most_common(5):
-                    # Token ise restore et
                     display_word = restore_punctuation_from_tokens(word) if is_punctuation_token(word) else word
                     trigram_probs.append({
-                        "word": display_word, 
+                        "word": display_word,
                         "probability": round((count/total)*100, 1)
                     })
 
@@ -212,7 +216,8 @@ class NgramPredictor:
             "unigram": unigram_probs,
             "bigram": bigram_probs,
             "trigram": trigram_probs,
-            "current_word": display_current
+            "current_word": display_current,
+            "context": trigram_context,
         }
 
     def predict_until_sentence_end(self, text, use_tokens=True, max_words=50):
@@ -228,8 +233,9 @@ class NgramPredictor:
         Returns:
             Tamamlanmış cümle parçası
         """
-        # Metni temizle
-        text_clean = full_clean(text, lowercase=True, use_tokens=use_tokens)
+        text_clean = full_clean(text, lowercase=True)
+        if use_tokens:
+            text_clean = replace_punctuation_with_tokens(text_clean)
         words = text_clean.split()
         
         if not words:

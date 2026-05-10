@@ -16,11 +16,13 @@ GET /health                   JSON status
 import os
 
 from flask import Flask, render_template, request, jsonify
+from flask_cors import CORS
 
 TRANSFORMER_CKPT = os.environ.get("TRANSFORMER_CKPT", "checkpoints/transformer.pt")
 TOKENIZER_PATH   = os.environ.get("TOKENIZER_PATH",   "tokenizer/spm.model")
 
 app = Flask(__name__)
+CORS(app)
 
 # ── Transformer (primary generation engine) ──────────────────────────────────
 transformer = None
@@ -62,6 +64,19 @@ def home():
         transformer_ready=(transformer is not None),
         transformer_error=transformer_error,
     )
+
+
+@app.route("/predict")
+def predict_word():
+    """N-gram kelime tamamlama (Tab tuşu)."""
+    if ngram is None:
+        return jsonify({"completion": ""})
+    text = request.args.get("text", "")
+    try:
+        completion = ngram.predict(text)
+    except Exception as exc:
+        return jsonify({"completion": "", "error": str(exc)})
+    return jsonify({"completion": completion})
 
 
 @app.route("/predict_sentence")
