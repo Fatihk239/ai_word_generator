@@ -16,9 +16,7 @@ import sys
 import time
 
 import torch
-import torch.nn.functional as F  # noqa: F401  (AMP testleri için)
-# PyTorch 2.1: torch.cuda.amp.GradScaler/autocast. 2.4+ torch.amp.* tercih edilir.
-from torch.cuda.amp import GradScaler, autocast
+import torch.nn.functional as F  # noqa: F401
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -46,7 +44,7 @@ def estimate_loss(model, train_ds, val_ds, batch_size, device, eval_iters=50):
         losses = []
         for _ in range(eval_iters):
             x, y = ds.get_batch(batch_size, device=device)
-            with autocast(enabled=use_amp, dtype=torch.float16):
+            with torch.amp.autocast(device_type=device, enabled=use_amp, dtype=torch.float16):
                 _, loss, _ = model(x, targets=y)
             losses.append(loss.item())
         out[name] = sum(losses) / len(losses)
@@ -80,6 +78,10 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Device: {device}")
+    if device == "cpu":
+        print("UYARI: GPU bulunamadı! CPU'da eğitim çok yavaş olur (~294 tok/s).")
+        print("Colab: Runtime → Change runtime type → T4 GPU seçin, ardından tekrar çalıştırın.")
+        sys.exit(1)
 
     sp = load_tokenizer(args.tokenizer)
     vocab_size = sp.get_piece_size()
@@ -108,7 +110,7 @@ def main():
     )
     lr_lambda = build_lr_lambda(args.warmup_steps, args.steps)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optim, lr_lambda)
-    scaler = GradScaler(enabled=device == "cuda")
+    scaler = torch.amp.GradScaler("cuda", enabled=device == "cuda")
 
     start_step = 0
     best_val = float("inf")
@@ -126,7 +128,7 @@ def main():
     t0 = time.time()
     for step in range(start_step, args.steps):
         x, y = train_ds.get_batch(args.batch_size, device=device)
-        with autocast(enabled=use_amp, dtype=torch.float16):
+        with torch.amp.autocast(device_type=device, enabled=use_amp, dtype=torch.float16):
             _, loss, _ = model(x, targets=y)
 
         optim.zero_grad(set_to_none=True)
